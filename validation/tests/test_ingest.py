@@ -34,6 +34,7 @@ def pytest_generate_tests(metafunc) -> None:
     adbc_drivers_validation.tests.ingest.generate_tests(
         quirks,
         metafunc,
+        ingest_mode_queries={"ingest/string", "ingest/int32"},
         long_value_queries={"ingest/binary", "ingest/string_clob"},
     )
 
