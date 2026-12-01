@@ -110,8 +110,6 @@
 --deselect=tests/test_query.py::TestQuery::test_query[oracle:26ai:type/select/sdo_geometry_batch]
 --deselect=tests/test_query.py::TestQuery::test_query[oracle:26ai:type/select/varray]
 --deselect=tests/test_query.py::TestQuery::test_query[oracle:26ai:type/select/varray_batch]
---deselect=tests/test_query.py::TestQuery::test_query_bind_dictionary[oracle:26ai:type/bind/large_string]
---deselect=tests/test_query.py::TestQuery::test_query_bind_dictionary[oracle:26ai:type/bind/string]
 --deselect=tests/test_statement.py::TestStatement::test_cancel[oracle:26ai]
 --deselect=tests/test_statement.py::TestStatement::test_transaction_toggle[oracle:26ai]
 --deselect=tests/test_statement.py::test_implicit_result_set[oracle:26ai]
