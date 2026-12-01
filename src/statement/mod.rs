@@ -402,7 +402,7 @@ impl Statement for OracleStatement {
             })
         }) {
             return Err(Error::with_message_and_status(
-                "execute_update does not support OUT or INOUT parameters; use execute",
+                "execute_update does not support OUT or INOUT parameters",
                 Status::InvalidArguments,
             ));
         }
