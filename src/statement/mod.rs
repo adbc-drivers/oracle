@@ -271,7 +271,13 @@ impl Statement for OracleStatement {
                 Status::Internal,
             )
         })?;
-        let mut statement = self.create_oracle_statement(&sql_query, None)?;
+        let mut statement = self.prepare_statement(&sql_query, None)?;
+        if statement.is_plsql() {
+            return Err(Error::with_message_and_status(
+                "PL/SQL statements are not supported",
+                Status::NotImplemented,
+            ));
+        }
         let is_non_query = statement.is_ddl()
             || (statement.is_dml() && !statement.is_dml_returning());
         if self.bind_batches.is_empty() {
@@ -342,7 +348,7 @@ impl Statement for OracleStatement {
             .sql_query
             .as_deref()
             .ok_or_else(|| invalid_state_error("sql_query is None"))?;
-        let original = self.create_oracle_statement(sql, None)?;
+        let original = self.prepare_statement(sql, None)?;
         if !original.is_query() {
             return Err(Error::with_message_and_status(
                 "execute_schema requires a SELECT query",
@@ -350,7 +356,7 @@ impl Statement for OracleStatement {
             ));
         }
         let query = SqlBuilder::query_schema(sql).build();
-        let statement = self.create_oracle_statement(&query, None)?;
+        let statement = self.prepare_statement(&query, None)?;
         let batch = if self.bind_batches.is_empty() {
 
             // Schema inspection must also work before parameter values are bound.
@@ -384,7 +390,7 @@ impl Statement for OracleStatement {
             .sql_query
             .clone()
             .ok_or_else(|| invalid_state_error("sql_query is None"))?;
-        let mut statement = self.create_oracle_statement(&sql_query, None)?;
+        let mut statement = self.prepare_statement(&sql_query, None)?;
         if self.bind_batches.iter().any(|batch| {
             batch.schema().fields().iter().any(|field| {
                 field.metadata().get("ORACLE:parameter_type").is_some_and(
@@ -396,7 +402,7 @@ impl Statement for OracleStatement {
             })
         }) {
             return Err(Error::with_message_and_status(
-                "execute_update does not support OUT or INOUT parameters; use execute",
+                "execute_update does not support OUT or INOUT parameters",
                 Status::InvalidArguments,
             ));
         }
@@ -471,9 +477,8 @@ impl OracleStatement {
         Ok(())
     }
 
-    /// Builds a native statement with fetch options and an optional schema;
-    /// rejects PL/SQL.
-    fn create_oracle_statement(
+    /// Builds a native statement with fetch options and an optional schema.
+    fn prepare_statement(
         &self,
         sql: &str,
         requested_schema: Option<SchemaRef>,
@@ -490,12 +495,6 @@ impl OracleStatement {
         }
         let statement =
             builder.build().map_err(oracledb_error_to_adbc_error)?;
-        if statement.is_plsql() {
-            return Err(Error::with_message_and_status(
-                "PL/SQL statements are not supported",
-                Status::NotImplemented,
-            ));
-        }
         Ok(statement)
     }
 
@@ -508,19 +507,7 @@ impl OracleStatement {
     ) -> Result<Option<i64>> {
         let chunk_size = self.oracle_options.insert_batch_rows.max(1);
         let mut total_rows_affected = 0u64;
-        let mut statement = self.create_oracle_statement(sql, None)?;
-        let debug_arrow =
-            std::env::var_os("ADBC_ORACLE_DEBUG_ARROW").is_some();
-        if debug_arrow {
-            let total_rows: usize =
-                bind_batches.iter().map(RecordBatch::num_rows).sum();
-            eprintln!(
-                "[adbc_oracle.arrow] sql={sql:?} batches={} total_rows={} chunk_size={}",
-                bind_batches.len(),
-                total_rows,
-                chunk_size,
-            );
-        }
+        let mut statement = self.prepare_statement(sql, None)?;
         for batch in bind_batches {
             for start_row in (0..batch.num_rows()).step_by(chunk_size) {
                 let row_count = (batch.num_rows() - start_row).min(chunk_size);
@@ -553,7 +540,7 @@ impl OracleStatement {
         sql: &str,
         params: oracledb::BindParameters<'params>,
     ) -> Result<oracledb::ArrowBatchReader<'params>> {
-        let statement = self.create_oracle_statement(sql, None)?;
+        let statement = self.prepare_statement(sql, None)?;
         if (self.oracle_options.use_high_precision
             && self.oracle_options.unbounded_number_type == "float64")
             || !statement.is_query()
@@ -575,7 +562,7 @@ impl OracleStatement {
             }
         };
         let native_schema = self
-            .create_oracle_statement(&schema_sql, None)?
+            .prepare_statement(&schema_sql, None)?
             .query_arrow(schema_params)
             .map_err(oracledb_error_to_adbc_error)?
             .schema();
@@ -610,7 +597,7 @@ impl OracleStatement {
                 .query_arrow_batches(params)
                 .map_err(oracledb_error_to_adbc_error);
         }
-        self.create_oracle_statement(sql, Some(Arc::new(schema)))?
+        self.prepare_statement(sql, Some(Arc::new(schema)))?
             .query_arrow_batches(params)
             .map_err(oracledb_error_to_adbc_error)
     }

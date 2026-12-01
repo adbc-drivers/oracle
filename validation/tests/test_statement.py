@@ -626,7 +626,6 @@ def test_out_parameters_inout(driver, conn) -> None:
         }
 
 
-@pytest.mark.xfail(reason="The driver does not implement PL/SQL OUT parameter handling")
 def test_out_parameters_execute_update_rejected(driver, conn) -> None:
     setup = "CREATE OR REPLACE PROCEDURE SP_GET_OUT_DEMO (p1 IN NVARCHAR2, reply OUT NVARCHAR2) AS BEGIN reply := 'HELLO, ' || p1; END;"
     with conn.cursor() as cursor:
