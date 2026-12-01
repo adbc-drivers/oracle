@@ -22,23 +22,15 @@
 // limitations under the License.
 // -----------------------------------------------------------------------------
 
-use std::str::FromStr;
-use std::sync::Arc;
-
 use adbc_core::{
     constants,
     error::{Error, Result, Status},
 };
-use arrow::compute::cast;
 use arrow_array::RecordBatch;
-use arrow_schema::{
-    DataType, Schema, SchemaRef, extension::EXTENSION_TYPE_NAME_KEY,
-};
+use arrow_schema::{SchemaRef, extension::EXTENSION_TYPE_NAME_KEY};
+use std::str::FromStr;
 
-use crate::error_utils::{
-    arrow_error_to_adbc_error, invalid_state_error,
-    oracledb_error_to_adbc_error,
-};
+use crate::error_utils::{invalid_state_error, oracledb_error_to_adbc_error};
 use crate::sql::{SqlBuilder, qualified_table_name};
 use crate::statement::OracleStatement;
 
@@ -214,10 +206,7 @@ impl<'a> Ingest<'a> {
                 invalid_state_error("target table must be set for bulk ingest")
             })?;
         let mode = statement.ingest_mode.unwrap_or(IngestMode::Append);
-        let bind_batches = std::mem::take(&mut statement.bind_batches)
-            .into_iter()
-            .map(Self::decode_dictionary_strings)
-            .collect::<Result<Vec<_>>>()?;
+        let bind_batches = std::mem::take(&mut statement.bind_batches);
         let schema = bind_batches
             .first()
             .map(RecordBatch::schema)
@@ -249,42 +238,6 @@ impl<'a> Ingest<'a> {
             bind_batches,
             schema,
         })
-    }
-
-    /// Decodes dictionary strings before selecting Oracle types and binding
-    /// rows, preserving field and schema metadata.
-    fn decode_dictionary_strings(batch: RecordBatch) -> Result<RecordBatch> {
-        let schema = batch.schema();
-        let mut fields = schema.fields().to_vec();
-        let mut columns = batch.columns().to_vec();
-        let mut decoded = false;
-        for (field, column) in fields.iter_mut().zip(&mut columns) {
-            if let DataType::Dictionary(_, value_type) = field.data_type()
-                && matches!(
-                    value_type.as_ref(),
-                    DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
-                )
-            {
-                *column = cast(column.as_ref(), value_type)
-                    .map_err(arrow_error_to_adbc_error)?;
-                *field = Arc::new(
-                    field
-                        .as_ref()
-                        .clone()
-                        .with_data_type(value_type.as_ref().clone()),
-                );
-                decoded = true;
-            }
-        }
-        if !decoded {
-            return Ok(batch);
-        }
-        let schema = Arc::new(Schema::new_with_metadata(
-            fields,
-            schema.metadata().clone(),
-        ));
-        RecordBatch::try_new(schema, columns)
-            .map_err(arrow_error_to_adbc_error)
     }
 
     /// Checks whether the target table exists in the current or specified

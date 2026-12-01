@@ -34,9 +34,9 @@ use adbc_core::{
     error::{Error, Result, Status},
     options::{OptionStatement, OptionValue},
 };
-use arrow::compute::concat_batches;
+use arrow::compute::{cast, concat_batches};
 use arrow_array::{RecordBatch, RecordBatchIterator};
-use arrow_schema::{Schema, SchemaRef};
+use arrow_schema::{DataType, Schema, SchemaRef};
 
 use crate::error_utils::{
     arrow_error_to_adbc_error, invalid_bind_error, invalid_state_error,
@@ -51,6 +51,48 @@ pub const STATEMENT_OPTION_FETCH_ARRAY_SIZE: &str =
     "oracle.statement.fetch_array_size";
 pub const STATEMENT_OPTION_PREFETCH_ROWS: &str =
     "oracle.statement.prefetch_rows";
+
+/// Converts dictionary-encoded string columns to their underlying Arrow type
+/// while preserving field and schema metadata.
+fn decode_dictionary_strings(batch: RecordBatch) -> Result<RecordBatch> {
+    let schema = batch.schema();
+    let has_dictionary_strings = schema.fields().iter().any(|field| {
+        if let DataType::Dictionary(_, value_type) = field.data_type() {
+            matches!(
+                value_type.as_ref(),
+                DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
+            )
+        } else {
+            false
+        }
+    });
+    if !has_dictionary_strings {
+        return Ok(batch);
+    }
+
+    let mut fields = schema.fields().to_vec();
+    let mut columns = batch.columns().to_vec();
+    for (field, column) in fields.iter_mut().zip(&mut columns) {
+        if let DataType::Dictionary(_, value_type) = field.data_type()
+            && matches!(
+                value_type.as_ref(),
+                DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
+            )
+        {
+            *column = cast(column.as_ref(), value_type)
+                .map_err(arrow_error_to_adbc_error)?;
+            *field = Arc::new(
+                field
+                    .as_ref()
+                    .clone()
+                    .with_data_type(value_type.as_ref().clone()),
+            );
+        }
+    }
+    let schema =
+        Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()));
+    RecordBatch::try_new(schema, columns).map_err(arrow_error_to_adbc_error)
+}
 
 pub struct OracleStatement {
     pub(crate) conn: Arc<oracledb::Connection>,
@@ -234,7 +276,7 @@ impl Optionable for OracleStatement {
 impl Statement for OracleStatement {
     /// Replaces pending binds with one Arrow record batch.
     fn bind(&mut self, batch: arrow_array::RecordBatch) -> Result<()> {
-        self.bind_batches = vec![batch];
+        self.bind_batches = vec![decode_dictionary_strings(batch)?];
         Ok(())
     }
 
@@ -246,7 +288,8 @@ impl Statement for OracleStatement {
     ) -> Result<()> {
         let mut batches = Vec::new();
         for batch in reader {
-            batches.push(batch.map_err(arrow_error_to_adbc_error)?);
+            let batch = batch.map_err(arrow_error_to_adbc_error)?;
+            batches.push(decode_dictionary_strings(batch)?);
         }
         self.bind_batches = batches;
         Ok(())
