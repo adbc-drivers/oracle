@@ -36,7 +36,7 @@ use adbc_core::{
 };
 use arrow::compute::concat_batches;
 use arrow_array::{RecordBatch, RecordBatchIterator};
-use arrow_schema::{DataType, Schema, SchemaRef};
+use arrow_schema::{Schema, SchemaRef};
 
 use crate::error_utils::{
     arrow_error_to_adbc_error, invalid_bind_error, invalid_state_error,
@@ -375,7 +375,8 @@ impl Statement for OracleStatement {
             // One parameter row is sufficient; leave all bound batches available.
             statement.query_arrow(oracledb::BindParameters::Arrow(batch.slice(0, 1)))
         }.map_err(oracledb_error_to_adbc_error)?;
-        Ok(batch.schema().as_ref().clone())
+        self.oracle_options
+            .apply_numeric_options_to_schema(batch.schema().as_ref())
     }
 
     /// Executes SQL or ingestion, applies autocommit, and returns affected
@@ -566,32 +567,9 @@ impl OracleStatement {
             .query_arrow(schema_params)
             .map_err(oracledb_error_to_adbc_error)?
             .schema();
-        let fields = native_schema.fields().iter().map(|field| {
-            let data_type = if field.metadata().get("oracle.type-name")
-                .is_some_and(|name| name == "NUMBER")
-            {
-                match self.oracle_options.unbounded_number_type.as_str() {
-                    "float64" => DataType::Float64,
-                    "int64" => DataType::Int64,
-                    "string" => DataType::Utf8,
-                    value => return Err(Error::with_message_and_status(
-                        format!("unsupported oracle.query.unbounded_number_type: {value}"),
-                        Status::InvalidArguments,
-                    )),
-                }
-            } else if !self.oracle_options.use_high_precision
-                && matches!(field.data_type(), DataType::Decimal128(_, _))
-            {
-                DataType::Float64
-            } else {
-                field.data_type().clone()
-            };
-            Ok(field.as_ref().clone().with_data_type(data_type))
-        }).collect::<Result<Vec<_>>>()?;
-        let schema = Schema::new_with_metadata(
-            fields,
-            native_schema.metadata().clone(),
-        );
+        let schema = self
+            .oracle_options
+            .apply_numeric_options_to_schema(&native_schema)?;
         if &schema == native_schema.as_ref() {
             return statement
                 .query_arrow_batches(params)
