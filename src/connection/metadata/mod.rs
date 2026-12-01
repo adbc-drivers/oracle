@@ -45,6 +45,7 @@ use serde_json::{Value, json};
 use crate::error_utils::{
     arrow_error_to_adbc_error, oracledb_error_to_adbc_error,
 };
+use crate::oracle_options::OracleOptions;
 use crate::sql::SqlBuilder;
 
 const DRIVER_NAME: &str = "ADBC Driver for Oracle Database";
@@ -610,12 +611,13 @@ impl<'a> Metadata<'a> {
         Ok(Box::new(RecordBatchIterator::new([Ok(batch)], schema)))
     }
 
-    /// Returns the native Arrow schema from a zero-row table query.
+    /// Returns the configured Arrow schema from a zero-row table query.
     pub(super) fn get_table_schema(
         &self,
         catalog: Option<&str>,
         db_schema: Option<&str>,
         table_schema: &str,
+        oracle_options: &OracleOptions,
     ) -> Result<Schema> {
         if catalog.is_some_and(|catalog| !catalog.is_empty()) {
             return Err(Error::with_message_and_status(
@@ -642,7 +644,7 @@ impl<'a> Metadata<'a> {
             .map_err(oracledb_error_to_adbc_error)?
             .query_arrow(oracledb::BindParameters::default())
             .map_err(oracledb_error_to_adbc_error)?;
-        Ok(batch.schema().as_ref().clone())
+        oracle_options.apply_numeric_options_to_schema(batch.schema().as_ref())
     }
 
     /// Builds an Arrow reader listing TABLE and VIEW.

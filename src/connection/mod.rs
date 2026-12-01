@@ -286,6 +286,7 @@ impl Connection for OracleConnection {
             catalog,
             db_schema,
             table_schema,
+            &self.options,
         )
     }
 

@@ -35,6 +35,7 @@ use adbc_core::{
     error::{Error, Result, Status},
     options::OptionValue,
 };
+use arrow_schema::{DataType, Schema};
 
 use crate::error_utils::{option_not_found, option_not_implemented};
 
@@ -201,6 +202,59 @@ impl Optionable for OracleOptions {
 }
 
 impl OracleOptions {
+    /// Applies the unbounded NUMBER and low-precision options to a native
+    /// query schema.
+    pub(crate) fn apply_numeric_options_to_schema(
+        &self,
+        native_schema: &Schema,
+    ) -> Result<Schema> {
+        let fields = native_schema
+            .fields()
+            .iter()
+            .map(|field| {
+                let oracle_type_name = field
+                    .metadata()
+                    .get("oracle.type-name")
+                    .map(String::as_str);
+                // rust-oracledb includes precision in bounded NUMBER type
+                // names, so exactly "NUMBER" identifies an unbounded NUMBER.
+                let data_type = match oracle_type_name {
+                    Some("NUMBER") => self.unbounded_number_arrow_type()?,
+                    _ if !self.use_high_precision
+                        && matches!(
+                            field.data_type(),
+                            DataType::Decimal128(_, _)
+                        ) =>
+                    {
+                        DataType::Float64
+                    }
+                    _ => field.data_type().clone(),
+                };
+                Ok(field.as_ref().clone().with_data_type(data_type))
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(Schema::new_with_metadata(
+            fields,
+            native_schema.metadata().clone(),
+        ))
+    }
+
+    /// Returns the Arrow type configured for unbounded Oracle NUMBER values.
+    fn unbounded_number_arrow_type(&self) -> Result<DataType> {
+        match self.unbounded_number_type.as_str() {
+            "float64" => Ok(DataType::Float64),
+            "int64" => Ok(DataType::Int64),
+            "string" => Ok(DataType::Utf8),
+            value => Err(Error::with_message_and_status(
+                format!(
+                    "unsupported oracle.query.unbounded_number_type: {value}"
+                ),
+                Status::InvalidArguments,
+            )),
+        }
+    }
+
     /// Creates an InvalidArguments error identifying the option and validation
     /// problem.
     fn invalid_option(key: &str, message: &str) -> Error {
