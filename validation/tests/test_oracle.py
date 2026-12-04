@@ -160,3 +160,12 @@ def test_ingest_json(driver, conn, coltype: str) -> None:
         pytest.raises(conn.IntegrityError, match="check constraint.*violated"),
     ):
         cursor.execute("""INSERT INTO "test_ingest_json" VALUES (4, '<>')""")
+
+
+@pytest.mark.parametrize(("code", "term"), [(529, "schema"), (531, "")])
+def test_get_info_filtered_term(driver, conn, code, term) -> None:
+    handle = conn.adbc_connection.get_info([code])
+    with pyarrow.RecordBatchReader._import_from_c(handle.address) as reader:
+        assert reader.read_all().to_pylist() == [
+            {"info_name": code, "info_value": term}
+        ]
