@@ -49,6 +49,8 @@ use crate::oracle_options::OracleOptions;
 use crate::sql::SqlBuilder;
 
 const DRIVER_NAME: &str = "ADBC Driver for Oracle Database";
+const XDBC_SCHEMA_TERM: u32 = 529;
+const XDBC_CATALOG_TERM: u32 = 531;
 const VENDOR_NAME: &str = "Oracle Database";
 
 type SchemaTable = (Option<String>, String);
@@ -241,6 +243,14 @@ impl<'a> Metadata<'a> {
                 InfoCode::DriverAdbcVersion,
                 InfoValue::Int64(i64::from(version)),
             ));
+        }
+        for (code, term) in
+            [(XDBC_SCHEMA_TERM, "schema"), (XDBC_CATALOG_TERM, "")]
+        {
+            let code = InfoCode::from(code);
+            if requested(code) {
+                rows.push((code, InfoValue::String(term.to_owned())));
+            }
         }
         make_info_reader(rows)
     }

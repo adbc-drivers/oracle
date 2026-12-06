@@ -55,6 +55,7 @@ class Oracle26Quirks(model.DriverQuirks):
         current_catalog="PDBVALIDATION",
         current_schema="VALIDATION",
         secondary_schema="SECONDARYSCHEMA",
+        supported_info_fields={"sql_schema_term": "schema", "sql_catalog_term": ""},
         supported_xdbc_fields=["xdbc_is_nullable", "xdbc_nullable"],
     )
     setup = model.DriverSetup(
