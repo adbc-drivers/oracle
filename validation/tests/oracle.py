@@ -23,6 +23,7 @@
 # -----------------------------------------------------------------------------
 
 import functools
+import os
 import re
 from pathlib import Path
 
@@ -52,7 +53,9 @@ class Oracle26Quirks(model.DriverQuirks):
         statement_execute_schema=True,
         statement_prepare=True,
         statement_rows_affected=True,
-        current_catalog="PDBVALIDATION",
+        current_catalog=os.environ.get(
+            "ADBC_ORACLE_TEST_CATALOG", "PDBVALIDATION"
+        ),
         current_schema="VALIDATION",
         secondary_schema="SECONDARYSCHEMA",
         supported_info_fields={"sql_schema_term": "schema", "sql_catalog_term": ""},

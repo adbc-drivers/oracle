@@ -22,8 +22,9 @@
 # limitations under the License.
 # -----------------------------------------------------------------------------
 
-# !!!! AUTO-GENERATED FILE.  DO NOT EDIT. !!!!
-# USE adbc-gen-workflow (see adbc-drivers/dev) TO UPDATE THIS FILE.
+# !!!! GENERATED FILE WITH A REPOSITORY-LOCAL TEST PILOT VALIDATION JOB. !!!!
+# The current generator only supports Docker-backed validation jobs. Regenerating
+# this workflow will overwrite the Test Pilot validation job below.
 
 # This is a common workflow for building & testing drivers:
 #
@@ -180,29 +181,27 @@ jobs:
           cargo clippy --locked --no-deps -- -A unused_variables -D warnings
 
   validate:
-    name: "Validate oracle ${{ matrix.vendor_version }}/${{ matrix.platform }}_${{ matrix.arch }}"
+    name: "Validate ${{ matrix.oci_service }}"
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: true
-      max-parallel: 4
+      fail-fast: false
+      max-parallel: 2
       matrix:
         include:
-          # I think we only need to test one platform, but we can change that later
-          - { platform: linux, arch: amd64, runner: ubuntu-latest, service_name: "oracle-23ai", vendor_version: "23ai", environment: null, aws: false, azure: false, gcloud: false }
-    environment: ${{ matrix.environment }}
+          - platform: linux
+            arch: amd64
+            runner: [self-hosted, Linux, X64, OracleTestPilot]
+            oci_service: base-database-service-26ai
+            vendor_version: "26ai"
+          - platform: linux
+            arch: amd64
+            runner: [self-hosted, Linux, X64, OracleTestPilot]
+            oci_service: base-database-service-26ai-rac
+            vendor_version: "26ai"
     permissions:
       contents: read
       packages: read
-    env:
-      FOUNDRY_GH_ENVIRONMENT: ${{ matrix.environment || '' }}
     steps:
-      - name: free up disk space
-        if: runner.os != 'Windows'
-        run: |
-          # Preinstalled tools use a lot of disk space, free up some space
-          # https://github.com/actions/runner-images/issues/2840
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
@@ -243,63 +242,40 @@ jobs:
           fi
           set +a
           pixi run adbc-make build DEBUG=true VERBOSE=true
-      - name: Start Test Dependencies
-        # Can't use Docker on macOS AArch64 runners, and Windows containers
-        # work but often the container doesn't support Windows
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: |
-          if [[ -f compose.yaml ]] && [[ -n "${{ matrix.service_name }}" ]]; then
-            if ! docker compose up --detach --wait ${{ matrix.service_name }}; then
-              echo "Service failed to start"
-              echo "Logs:"
-              docker compose logs ${{ matrix.service_name }}
-              exit 1
-            fi
-          fi
+      - name: Create Test Pilot database
+        id: create_database
+        uses: oracle-actions/setup-testpilot@ad55a0d7294112c44a9cc9a38f4b3d293da8fcf0 # v1.0.31
+        with:
+          action: create
+          oci-service: ${{ matrix.oci_service }}
+          user: ADBC_TEST_ADMIN
+
+      - name: Set up validation schemas and tablespace
+        env:
+          TESTPILOT_ADMIN_USER: ${{ steps.create_database.outputs.database_user }}
+          TESTPILOT_ADMIN_PASSWORD: ${{ steps.create_database.outputs.database_password }}
+          TESTPILOT_CONNECT_STRING: ${{ steps.create_database.outputs.connection_string_suffix }}
+        run: pixi run python ci/testpilot/setup_validation_db.py
 
       - name: Validate
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: |
-          set -a
-          if [[ -f .env ]]; then
-            source .env
-          fi
-          if [[ -f .env.${{ matrix.platform }} ]]; then
-            source .env.${{ matrix.platform }}
-          fi
-          if [[ -f .env.ci ]]; then
-            source .env.ci
-          fi
-          set +a
+        run: pixi run validate --vendor-version "${{ matrix.vendor_version }}"
 
-          if [[ -f ci/scripts/pre-test.sh ]]; then
-            echo "Loading pre-test"
-            ./ci/scripts/pre-test.sh ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.service_name }}
-          fi
+      - name: Delete Test Pilot database
+        if: always() && steps.create_database.outcome == 'success'
+        uses: oracle-actions/setup-testpilot@ad55a0d7294112c44a9cc9a38f4b3d293da8fcf0 # v1.0.31
+        with:
+          action: delete
+          oci-service: ${{ matrix.oci_service }}
+          user: ADBC_TEST_ADMIN
 
-          # if pre-test.sh needs to override env vars, it can generate this file
-          set -a
-          if [[ -f .env.override ]]; then
-            source .env.override
-          fi
-          set +a
-
-          docker ps
-          if [[ -n "${{ matrix.vendor_version }}" ]]; then
-            pixi run validate --vendor-version "${{ matrix.vendor_version }}"
-          else
-            pixi run validate
-          fi
-
-          cp validation-report.xml validation-report-${{ matrix.vendor_version }}.xml
+      - name: Copy validation report
+        run: cp validation-report.xml validation-report-${{ matrix.oci_service }}.xml
 
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: validation-report-${{ matrix.vendor_version }}
-          path: "./validation-report-${{ matrix.vendor_version }}.xml"
+          name: validation-report-${{ matrix.oci_service }}
+          path: "./validation-report-${{ matrix.oci_service }}.xml"
           retention-days: 7
 
       - name: Generate docs
@@ -309,7 +285,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: docs-${{ matrix.vendor_version }}
+          name: docs-${{ matrix.oci_service }}
           path: "./generated/oracle.md"
           retention-days: 7
 
