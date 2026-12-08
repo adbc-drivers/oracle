@@ -657,13 +657,15 @@ impl<'a> Metadata<'a> {
         oracle_options.apply_numeric_options_to_schema(batch.schema().as_ref())
     }
 
-    /// Builds an Arrow reader listing TABLE and VIEW.
+    /// Builds an Arrow reader listing the supported Oracle object types.
     pub(super) fn get_table_types(
         &self,
     ) -> Result<Box<dyn arrow_array::RecordBatchReader + Send + 'static>> {
         let batch = RecordBatch::try_new(
             schemas::GET_TABLE_TYPES_SCHEMA.clone(),
-            vec![Arc::new(StringArray::from(vec!["TABLE", "VIEW"]))],
+            vec![Arc::new(StringArray::from(vec![
+                "TABLE", "VIEW", "SYNONYM",
+            ]))],
         )
         .map_err(arrow_error_to_adbc_error)?;
         let schema = batch.schema();

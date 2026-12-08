@@ -371,7 +371,7 @@ impl SqlBuilder {
             "SELECT owner, object_name, object_type
              FROM sys.all_objects",
             "owner, object_name",
-            &["object_type IN ('TABLE', 'VIEW')"],
+            &["object_type IN ('TABLE', 'VIEW', 'SYNONYM')"],
         )
     }
 }

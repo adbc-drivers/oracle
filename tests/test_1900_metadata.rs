@@ -156,7 +156,7 @@ fn test_1902() {
     let values = (0..table_types.len())
         .map(|row| table_types.value(row).to_string())
         .collect::<Vec<_>>();
-    assert_eq!(values, vec!["TABLE".to_string(), "VIEW".to_string()]);
+    assert_eq!(values, ["TABLE", "VIEW", "SYNONYM"]);
 }
 
 #[derive(Debug, Eq, PartialEq)]
